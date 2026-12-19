@@ -8,7 +8,6 @@
 
   var M = window.MUSIC;
   var Net = window.Net;
-  var TOTAL = M.questions.length;
 
   function $(s) { return document.querySelector(s); }
   function esc(s) {
@@ -33,8 +32,50 @@
   var P = {
     name: '', snap: {}, ans: null, skew: 0, tsKey: 0,
     sending: false, note: '', cdT: null, hbT: null, renderKey: '',
-    clipInit: false, clipSeen: '', clipT: null, pendingClip: null
+    clipInit: false, clipSeen: '', clipT: null, pendingClip: null,
+    lib: null, libVer: '', libLoading: false
   };
+
+  function normalizeLibrary(raw) {
+    var arr = asList(raw);
+    return arr.map(function (o) {
+      if (!o || typeof o !== 'object') return null;
+      var answers = o.answers;
+      if (typeof answers === 'string') answers = answers.split(',');
+      answers = asList(answers).map(function (x) { return String(x == null ? '' : x).trim(); })
+        .filter(Boolean);
+      return {
+        id: o.id || '',
+        title: String(o.title == null ? '' : o.title).trim(),
+        artist: String(o.artist == null ? '' : o.artist).trim(),
+        album: String(o.album == null ? '' : o.album).trim(),
+        emoji: String(o.emoji == null ? '' : o.emoji).trim(),
+        hint: String(o.hint == null ? '' : o.hint).trim(),
+        image: String(o.image == null ? '' : o.image).trim(),
+        audio: String(o.audio == null ? '' : o.audio).trim(),
+        introStart: Math.max(0, Number(o.introStart) || 0),
+        highlightStart: Math.max(0, Number(o.highlightStart) || 0),
+        answers: answers
+      };
+    }).filter(function (x) { return x && (x.title || x.audio || x.image); });
+  }
+
+  function libQuestions() { return (P.lib && P.lib.length) ? P.lib : M.questions; }
+  function total() { return libQuestions().length; }
+
+  function loadLib() {
+    if (P.libLoading) return;
+    P.libLoading = true;
+    Net.loadLibrary().then(function (raw) {
+      var lib = normalizeLibrary(raw);
+      if (lib.length) P.lib = lib;
+      P.libLoading = false;
+      P.renderKey = '';
+      render();
+    }).catch(function () {
+      P.libLoading = false;
+    });
+  }
 
   function ansKey() { return 'hg.music.ans.' + CODE; }
   function loadAns() {
@@ -66,7 +107,7 @@
     if (!el) return;
     if (!P.name) { el.innerHTML = ''; return; }
     var s = (P.snap.scores || {})[Net.uid()];
-    el.innerHTML = s ? '<b>' + s.score + '</b>점 · ' + s.correct + '/' + TOTAL : '<b>0</b>점';
+    el.innerHTML = s ? '<b>' + s.score + '</b>점 · ' + s.correct + '/' + total() : '<b>0</b>점';
   }
 
   function render() {
@@ -99,7 +140,7 @@
     if (state.phase === 'end') return screenEnd();
 
     var qi = state.qi;
-    var item = M.questions[qi];
+    var item = libQuestions()[qi];
     if (!item) return msg('대기 중', '문제를 불러오는 중…', false);
 
     if (state.phase === 'reveal') return screenReveal(state, item);
@@ -130,7 +171,7 @@
   function screenJoin() {
     $('#pStage').innerHTML = '<div class="p-join">' +
         '<h1>' + esc(M.title || '음악 테스트') + '</h1>' +
-        '<p class="p-sub">세션 <b>' + esc(CODE) + '</b> · 전체 ' + TOTAL + '문제 · <b>정답을 직접 타이핑</b></p>' +
+        '<p class="p-sub">세션 <b>' + esc(CODE) + '</b> · 전체 ' + total() + '문제 · <b>정답을 직접 타이핑</b></p>' +
         '<input id="nameInput" class="p-input" maxlength="12" placeholder="닉네임 입력" autocomplete="off" />' +
         '<button class="btn primary big block" id="btnJoin">참가하기</button>' +
       '</div>';
@@ -192,7 +233,7 @@
     var left = clockLeft(state);
     $('#pStage').innerHTML = '<div class="p-question">' +
         '<div class="p-qtop">' +
-          '<span class="chip">Q' + (state.qi + 1) + ' / ' + TOTAL + '</span>' +
+          '<span class="chip">Q' + (state.qi + 1) + ' / ' + total() + '</span>' +
           '<span class="chip ghost" id="pCd">' + (left === null ? (state.seconds || 15) : Math.ceil(left / 1000)) + '초</span>' +
         '</div>' +
         '<h2 class="p-qtitle">' + esc(item.q || M.q || '이 곡의 제목은?') + '</h2>' +
@@ -278,7 +319,7 @@
         '<p class="p-picked">내 답: <b>' + (txt ? esc(txt) : '제출됨') + '</b></p>' +
         (P.note ? '<p class="p-note">' + esc(P.note) + '</p>' : '') +
         '<p class="p-sub">정답 공개를 기다리는 중…</p>' +
-        '<div class="p-progress-note">Q' + (state.qi + 1) + ' / ' + TOTAL + '</div>' +
+        '<div class="p-progress-note">Q' + (state.qi + 1) + ' / ' + total() + '</div>' +
       '</div>';
   }
 
@@ -286,7 +327,7 @@
     var uid = Net.uid();
     var mine = P.ans && P.ans.q === state.qi ? P.ans.txt : null;
     var r = (((P.snap.results || {})['q' + state.qi]) || {})[uid];
-    var correctTxt = state.answer || item.answers[0];
+    var correctTxt = state.answer || (item.answers && item.answers[0]) || item.title || '';
 
     var verdict;
     if (!r) {
@@ -300,7 +341,7 @@
     var score = ((P.snap.scores || {})[uid]) || { score: 0, correct: 0 };
 
     $('#pStage').innerHTML = '<div class="p-reveal">' +
-        '<div class="p-qtop"><span class="chip">Q' + (state.qi + 1) + ' / ' + TOTAL + '</span>' +
+        '<div class="p-qtop"><span class="chip">Q' + (state.qi + 1) + ' / ' + total() + '</span>' +
           '<span class="chip ghost">' + esc(M.title || '음악 테스트') + '</span></div>' +
         '<h2 class="p-qtitle small">' + esc(item.q || M.q || '이 곡의 제목은?') + '</h2>' +
         (item.image ? '<img class="cover p-cover" src="' + esc(item.image) + '" alt="album cover" />' : '') +
@@ -308,7 +349,7 @@
         '<div class="p-answer"><span class="tag">정답</span><b>' + esc(correctTxt) + '</b>' +
           (item.artist ? '<span class="mini">' + esc(item.emoji || '') + ' ' + esc(item.artist) + '</span>' : '') + '</div>' +
         (mine ? '<p class="p-picked">내 답: <b>' + esc(mine) + '</b></p>' : '') +
-        '<div class="p-scoreline">내 점수 <b>' + score.score + '</b>점 (' + score.correct + '/' + TOTAL + ' 정답)</div>' +
+        '<div class="p-scoreline">내 점수 <b>' + score.score + '</b>점 (' + score.correct + '/' + total() + ' 정답)</div>' +
         '<p class="p-sub">다음 문제를 기다리는 중…</p>' +
       '</div>';
   }
@@ -339,7 +380,7 @@
 
     var mineCard = me
       ? '<div class="p-myrank"><div class="big">' + (idx + 1) + '위</div>' +
-        '<div class="sub">' + me.score + '점 · ' + me.correct + '/' + TOTAL + ' 정답</div></div>'
+        '<div class="sub">' + me.score + '점 · ' + me.correct + '/' + total() + ' 정답</div></div>'
       : '';
 
     $('#pStage').innerHTML = '<div class="p-end">' +
@@ -399,7 +440,7 @@
   }
 
   function playRemoteClip(c) {
-    var item = M.questions[c.qi];
+    var item = libQuestions()[c.qi];
     if (!item || !item.audio) return;
     var a = clipAudioEl();
     if (a.getAttribute('data-src') !== item.audio) {
@@ -449,6 +490,11 @@
 
   function onSnap(snap) {
     P.snap = snap || {};
+    var meta = P.snap.meta || {};
+    if (meta.libVersion && String(meta.libVersion) !== String(P.libVer)) {
+      P.libVer = meta.libVersion;
+      loadLib();
+    }
     handleClip(P.snap.state || {});
     render();
   }
@@ -469,6 +515,7 @@
 
     render();
     renderStatus(Net.getStatus());
+    loadLib();
     if (!CODE) return;
 
     Net.connect().then(function () {

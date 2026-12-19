@@ -23,7 +23,8 @@
     <span class="chip status wait" id="statusPill">연결 중…</span>
     <a class="btn tiny ghost" href="index.html">퀴즈로</a>
     <button class="btn tiny ghost" id="btnSound" title="효과음">🔊</button>
-    <button class="btn tiny ghost" id="btnSettings">설정 (S)</button>
+    <button class="btn tiny ghost" id="btnMusicEditTop">음악 편집</button>
+    <button class="btn tiny ghost" id="btnSettings">연결 (S)</button>
     <button class="btn tiny ghost" id="btnFull">전체화면</button>
   </div>
 </header>
@@ -80,6 +81,26 @@ apiKey: "AIzaSy..."'></textarea>
     <div class="modal-actions">
       <button class="btn ghost" id="setCancel">닫기</button>
       <button class="btn primary" id="setSave">연결하기</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="musicEditor" hidden>
+  <div class="modal-card editor">
+    <div class="editor-head">
+      <h3>음악 편집 <span class="count" id="meCount">0곡</span></h3>
+      <div class="editor-tools">
+        <button class="btn tiny ghost" id="meReset">기본 15곡으로</button>
+      </div>
+    </div>
+
+    <div class="editor-list" id="meList"></div>
+
+    <div class="editor-foot">
+      <button class="btn" id="meAdd">+ 새 곡 추가</button>
+      <span class="hint">제목은 정답 · 음원/이미지는 파일 선택 또는 URL/경로 · 저장하면 다른 호스트에도 저장됩니다 (큰 음원은 경로/URL 사용)</span>
+      <button class="btn ghost" id="meClose">닫기</button>
+      <button class="btn primary" id="meSave">저장</button>
     </div>
   </div>
 </div>

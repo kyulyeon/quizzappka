@@ -284,6 +284,13 @@ window.Net = (function () {
       body: JSON.stringify(data === undefined ? null : data)
     });
   }
+  function patchSession(path, data) {
+    return request(sessionUrl(path), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data || {})
+    });
+  }
   function getRoot(path) { return request(rootUrl(path)); }
   function putAnswers(path, data) {
     return request(answersUrl(path), {
@@ -666,8 +673,33 @@ window.Net = (function () {
 
   function setMeta(meta) {
     var value = { title: meta.title, seconds: meta.seconds, total: meta.total, createdAt: sv() };
-    if (!isCloud()) { localWrite('meta', value); return Promise.resolve(true); }
-    return put('meta', value);
+    if (meta.libVersion !== undefined) value.libVersion = meta.libVersion;
+    if (!isCloud()) {
+      Object.keys(value).forEach(function (k) { localWrite('meta/' + k, value[k]); });
+      return Promise.resolve(true);
+    }
+    return patchSession('meta', value);
+  }
+
+  /* 음악 라이브러리: 모든 호스트가 공유하는 전역 저장소 */
+  function loadLibrary() {
+    if (!isCloud()) {
+      try { return Promise.resolve(JSON.parse(localStorage.getItem('hg.music.library') || 'null')); }
+      catch (e) { return Promise.resolve(null); }
+    }
+    return getRoot('musicLibrary').catch(function () { return null; });
+  }
+
+  function saveLibrary(items) {
+    if (!isCloud()) {
+      try {
+        localStorage.setItem('hg.music.library', JSON.stringify(items || []));
+        return Promise.resolve(true);
+      } catch (e) {
+        return Promise.reject(new Error('브라우저 저장 공간이 부족합니다. 큰 음원은 URL/경로를 사용하세요.'));
+      }
+    }
+    return putRoot('musicLibrary', items || []);
   }
 
   function setState(state) {
@@ -813,6 +845,8 @@ window.Net = (function () {
     sv: sv,
     getPath: get,
     getAnswers: getAnswers,
+    loadLibrary: loadLibrary,
+    saveLibrary: saveLibrary,
 
     /* 호스트 */
     claimHost: claimHost,

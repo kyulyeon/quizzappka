@@ -40,6 +40,11 @@
       }
     },
 
+    "musicLibrary": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+
     "alltime": {
       ".read": true,
       "$uid": {
