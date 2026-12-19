@@ -32,7 +32,8 @@
 
   var P = {
     name: '', snap: {}, ans: null, skew: 0, tsKey: 0,
-    sending: false, note: '', cdT: null, hbT: null, renderKey: ''
+    sending: false, note: '', cdT: null, hbT: null, renderKey: '',
+    clipInit: false, clipSeen: '', clipT: null, pendingClip: null
   };
 
   function ansKey() { return 'hg.music.ans.' + CODE; }
@@ -351,7 +352,106 @@
       '</div>';
   }
 
-  function onSnap(snap) { P.snap = snap || {}; render(); }
+  /* ---------------------- 호스트 클립 자동 재생 ---------------------- */
+  function clipAudioEl() {
+    var a = document.getElementById('pClip');
+    if (!a) {
+      a = document.createElement('audio');
+      a.id = 'pClip';
+      a.preload = 'auto';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+    }
+    return a;
+  }
+
+  function clipSig(c) {
+    if (!c || typeof c !== 'object') return '';
+    return [c.id || '', c.ts || '', c.qi, c.mode].join('|');
+  }
+
+  function removeClipHint() {
+    var el = document.getElementById('pClipHint');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  function showClipHint() {
+    if (document.getElementById('pClipHint')) return;
+    var btn = document.createElement('button');
+    btn.id = 'pClipHint';
+    btn.type = 'button';
+    btn.textContent = '🔊 소리 켜기';
+    btn.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;' +
+      'padding:10px 18px;border:0;border-radius:999px;background:#6c4cff;color:#fff;' +
+      'font-weight:700;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer;';
+    btn.addEventListener('click', function () {
+      var c = P.pendingClip;
+      removeClipHint();
+      if (c) playRemoteClip(c);
+    });
+    document.body.appendChild(btn);
+  }
+
+  function stopRemoteClip() {
+    if (P.clipT) { clearTimeout(P.clipT); P.clipT = null; }
+    var a = clipAudioEl();
+    try { a.pause(); } catch (e) {}
+  }
+
+  function playRemoteClip(c) {
+    var item = M.questions[c.qi];
+    if (!item || !item.audio) return;
+    var a = clipAudioEl();
+    if (a.getAttribute('data-src') !== item.audio) {
+      a.setAttribute('data-src', item.audio);
+      a.src = item.audio;
+    }
+    var at = typeof c.at === 'number' ? c.at
+      : (c.mode === 'highlight' ? (Number(item.highlightStart) || 0) : (Number(item.introStart) || 0));
+    var len = Math.max(0.3, Number(c.len) || Number(M.clipSeconds) || 1);
+    try { a.currentTime = at; } catch (e) {}
+    P.pendingClip = { qi: c.qi, mode: c.mode, at: at, len: len };
+    stopRemoteClip();
+    removeClipHint();
+
+    var pr = a.play();
+    if (pr && pr.then) {
+      pr.then(function () {
+        if (P.clipT) clearTimeout(P.clipT);
+        P.clipT = setTimeout(function () {
+          try { a.pause(); } catch (e) {}
+          P.clipT = null;
+        }, len * 1000);
+        removeClipHint();
+      }).catch(function () {
+        /* 모바일 자동재생 차단 시: 화면의 버튼 한 번 누르면 재생 */
+        showClipHint();
+      });
+    }
+  }
+
+  function handleClip(state) {
+    var c = state && state.clip;
+    var hasClip = !!(c && typeof c === 'object');
+    var sig = hasClip ? clipSig(c) : '';
+    if (!P.clipInit) {
+      /* 접속 직후 이미 지나간 클립은 다시 재생하지 않음 */
+      P.clipInit = true;
+      P.clipSeen = sig;
+      return;
+    }
+    if (!hasClip) { P.clipSeen = ''; return; }
+    if (sig === P.clipSeen) return;
+    P.clipSeen = sig;
+    if (state.phase !== 'question') return;
+    playRemoteClip(c);
+  }
+
+  function onSnap(snap) {
+    P.snap = snap || {};
+    handleClip(P.snap.state || {});
+    render();
+  }
 
   function boot() {
     Net.loadCfg();

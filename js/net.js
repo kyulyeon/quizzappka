@@ -675,6 +675,12 @@ window.Net = (function () {
     return put('state', state);
   }
 
+  /* 클립 재생 신호만 state 안에 따로 기록 (다른 state 필드는 유지) */
+  function setClip(clip) {
+    if (!isCloud()) { localWrite('state/clip', clip); return Promise.resolve(true); }
+    return put('state/clip', clip);
+  }
+
   function setScores(scores) {
     if (!isCloud()) { localWrite('scores', scores); return Promise.resolve(true); }
     return put('scores', scores);
@@ -814,6 +820,7 @@ window.Net = (function () {
     diagnose: diagnose,
     setMeta: setMeta,
     setState: setState,
+    setClip: setClip,
     setScores: setScores,
     setResult: setResult,
     setFinal: setFinal,

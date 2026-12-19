@@ -100,7 +100,20 @@
     if (b) b.textContent = '🎧 전체곡 듣기';
   }
 
-  function playClip(item, mode) {
+  function clipEvent(item, mode, qi) {
+    var at = (mode === 'highlight')
+      ? (Number(item.highlightStart) || 0)
+      : (Number(item.introStart) || 0);
+    return {
+      id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      qi: qi, mode: mode, at: at,
+      len: Math.max(0.3, Number(M.clipSeconds) || 1),
+      ts: Net.sv()
+    };
+  }
+
+  /* skipBroadcast: openQuestion 에서 state 전체 저장과 함께 clip 을 넣을 때 사용 */
+  function playClip(item, mode, skipBroadcast) {
     var a = clipEl();
     if (!a || !item || !item.audio) {
       toast('이 문제에는 audio 파일이 없습니다');
@@ -116,6 +129,10 @@
     try { a.currentTime = at; } catch (e) {}
     H.fullPlaying = false;
     var len = Math.max(0.3, Number(M.clipSeconds) || 1);
+
+    if (!skipBroadcast && H.phase === 'question' && H.qi >= 0) {
+      Net.setClip(clipEvent(item, mode, H.qi)).catch(function () {});
+    }
 
     var pr = a.play();
     if (pr && pr.then) {
@@ -572,12 +589,13 @@
     renderAll();
     startTimer();
     startAnswerPoll();
-    playClip(M.questions[i], 'intro');
 
     Net.setState({
       phase: 'question', qi: i, startedAt: Net.sv(), ts: Net.sv(),
-      seconds: H.qSecs, correct: null, total: TOTAL
+      seconds: H.qSecs, correct: null, total: TOTAL,
+      clip: clipEvent(M.questions[i], 'intro', i)
     }).catch(function (e) { toast('문제 시작 저장 실패: ' + e.message); });
+    playClip(M.questions[i], 'intro', true);
   }
 
   function startQuiz() {
