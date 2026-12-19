@@ -1415,6 +1415,29 @@ body.player {
 .me-upload { position: relative; overflow: hidden; cursor: pointer; }
 .me-none { font-size: 11px; color: var(--muted); }
 .me-audio-preview { flex: 1 1 180px; max-width: 100%; height: 32px; min-width: 0; }
+.me-yt-preview {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 180px;
+  max-width: 220px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  text-decoration: none;
+  background: #000;
+}
+.me-yt-preview img { width: 100%; height: 64px; object-fit: cover; display: block; opacity: .85; }
+.me-yt-play {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(0, 0, 0, .6);
+  text-align: center;
+}
 .me-img-preview {
   max-width: 120px;
   max-height: 80px;

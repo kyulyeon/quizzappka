@@ -71,6 +71,7 @@
       if (lib.length) P.lib = lib;
       P.libLoading = false;
       P.renderKey = '';
+      warmYouTube();
       render();
     }).catch(function () {
       P.libLoading = false;
@@ -433,27 +434,51 @@
     document.body.appendChild(btn);
   }
 
+  function ytEngine() {
+    if (!P.yt) P.yt = window.YTClip.create({});
+    return P.yt;
+  }
+  function warmYouTube() {
+    if (!window.YTClip) return;
+    if (!(P.lib || M.questions || []).some(function (q) { return q && q.audio && window.YTClip.isYouTube(q.audio); })) return;
+    ytEngine().prepare();
+  }
+
   function stopRemoteClip() {
     if (P.clipT) { clearTimeout(P.clipT); P.clipT = null; }
     var a = clipAudioEl();
     try { a.pause(); } catch (e) {}
+    if (P.yt) { try { P.yt.stop(); } catch (e) {} }
   }
 
   function playRemoteClip(c) {
     var item = libQuestions()[c.qi];
     if (!item || !item.audio) return;
+    var at = typeof c.at === 'number' ? c.at
+      : (c.mode === 'highlight' ? (Number(item.highlightStart) || 0) : (Number(item.introStart) || 0));
+    var len = Math.max(0.3, Number(c.len) || Number(M.clipSeconds) || 1);
+    P.pendingClip = { qi: c.qi, mode: c.mode, at: at, len: len };
+    stopRemoteClip();
+    removeClipHint();
+
+    if (window.YTClip && window.YTClip.isYouTube(item.audio)) {
+      var vid = window.YTClip.parseId(item.audio);
+      if (!vid) return;
+      ytEngine().playSegment(vid, at, len, 100).then(function (ok) {
+        if (ok) removeClipHint();
+      }).catch(function () {
+        /* 모바일 자동재생 차단 시: 화면의 버튼 한 번 누르면 재생 */
+        showClipHint();
+      });
+      return;
+    }
+
     var a = clipAudioEl();
     if (a.getAttribute('data-src') !== item.audio) {
       a.setAttribute('data-src', item.audio);
       a.src = item.audio;
     }
-    var at = typeof c.at === 'number' ? c.at
-      : (c.mode === 'highlight' ? (Number(item.highlightStart) || 0) : (Number(item.introStart) || 0));
-    var len = Math.max(0.3, Number(c.len) || Number(M.clipSeconds) || 1);
     try { a.currentTime = at; } catch (e) {}
-    P.pendingClip = { qi: c.qi, mode: c.mode, at: at, len: len };
-    stopRemoteClip();
-    removeClipHint();
 
     var pr = a.play();
     if (pr && pr.then) {

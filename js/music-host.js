@@ -138,11 +138,30 @@
   /* ---------------------------- 클립 재생 ---------------------------- */
   function clipEl() { return document.getElementById('clip'); }
 
+  function ytEngine() {
+    if (!H.yt) {
+      H.yt = window.YTClip.create({
+        onEnded: function () { stopClip(); }
+      });
+    }
+    return H.yt;
+  }
+  function ytIdOf(src) {
+    if (!window.YTClip || !window.YTClip.isYouTube(src)) return '';
+    return window.YTClip.parseId(src);
+  }
+  function warmYouTube() {
+    if (!window.YTClip) return;
+    if (!(H.questions || []).some(function (q) { return ytIdOf(q.audio); })) return;
+    ytEngine().prepare();
+  }
+
   function stopClip() {
     if (H.clipT) { clearTimeout(H.clipT); H.clipT = null; }
     H.fullPlaying = false;
     var a = clipEl();
     if (a) { try { a.pause(); } catch (e) {} }
+    if (H.yt) { try { H.yt.stop(); } catch (e) {} }
     var b = document.querySelector('#btnFullSong');
     if (b) b.textContent = '🎧 전체곡 듣기';
   }
@@ -162,24 +181,39 @@
   /* skipBroadcast: openQuestion 에서 state 전체 저장과 함께 clip 을 넣을 때 사용 */
   function playClip(item, mode, skipBroadcast) {
     var a = clipEl();
-    if (!a || !item || !item.audio) {
+    if (!item || !item.audio) {
       toast('이 문제에는 audio 파일이 없습니다');
       return;
-    }
-    if (a.getAttribute('data-src') !== item.audio) {
-      a.setAttribute('data-src', item.audio);
-      a.src = item.audio;
     }
     var at = (mode === 'highlight')
       ? (Number(item.highlightStart) || 0)
       : (Number(item.introStart) || 0);
-    try { a.currentTime = at; } catch (e) {}
-    H.fullPlaying = false;
     var len = Math.max(0.3, Number(M.clipSeconds) || 1);
 
     if (!skipBroadcast && H.phase === 'question' && H.qi >= 0) {
       Net.setClip(clipEvent(item, mode, H.qi)).catch(function () {});
     }
+
+    if (window.YTClip && window.YTClip.isYouTube(item.audio)) {
+      var vid = window.YTClip.parseId(item.audio);
+      if (!vid) { toast('YouTube 주소를 인식하지 못했어요 — 영상 링크를 다시 확인하세요'); return; }
+      if (a) { try { a.pause(); } catch (e) {} }
+      H.fullPlaying = false;
+      if (H.clipT) { clearTimeout(H.clipT); H.clipT = null; }
+      ytEngine().playSegment(vid, at, len, H.volume).catch(function (e) {
+        toast('YouTube 재생 실패 — ' + ((e && e.message) || '다시 눌러주세요'));
+      });
+      return;
+    }
+
+    if (!a) return;
+    if (H.yt) { try { H.yt.stop(); } catch (e) {} }
+    if (a.getAttribute('data-src') !== item.audio) {
+      a.setAttribute('data-src', item.audio);
+      a.src = item.audio;
+    }
+    try { a.currentTime = at; } catch (e) {}
+    H.fullPlaying = false;
 
     var pr = a.play();
     if (pr && pr.then) {
@@ -197,7 +231,7 @@
 
   function toggleFullSong(item) {
     var a = clipEl();
-    if (!a || !item || !item.audio) { toast('음원이 없습니다'); return; }
+    if (!item || !item.audio) { toast('음원이 없습니다'); return; }
 
     if (H.fullPlaying) {
       stopClip();
@@ -207,6 +241,31 @@
       return;
     }
 
+    if (window.YTClip && window.YTClip.isYouTube(item.audio)) {
+      var vid = window.YTClip.parseId(item.audio);
+      if (!vid) { toast('YouTube 주소를 인식하지 못했어요 — 영상 링크를 다시 확인하세요'); return; }
+      if (a) { try { a.pause(); } catch (e) {} }
+      if (H.clipT) { clearTimeout(H.clipT); H.clipT = null; }
+      H.fullPlaying = true;
+      var ybtn = document.querySelector('#btnFullSong');
+      if (ybtn) ybtn.textContent = '⏸ 전체곡 정지';
+      ytEngine().playFull(vid, H.volume).then(function (ok) {
+        if (ok === false) {
+          H.fullPlaying = false;
+          var b2 = document.querySelector('#btnFullSong');
+          if (b2) b2.textContent = '🎧 전체곡 듣기';
+        }
+      }).catch(function (e) {
+        H.fullPlaying = false;
+        var b3 = document.querySelector('#btnFullSong');
+        if (b3) b3.textContent = '🎧 전체곡 듣기';
+        toast('YouTube 재생 실패 — ' + ((e && e.message) || '다시 눌러주세요'));
+      });
+      return;
+    }
+
+    if (!a) { toast('음원이 없습니다'); return; }
+    if (H.yt) { try { H.yt.stop(); } catch (e) {} }
     if (a.getAttribute('data-src') !== item.audio) {
       a.setAttribute('data-src', item.audio);
       a.src = item.audio;
@@ -238,6 +297,7 @@
   function applyVolume() {
     var a = clipEl();
     if (a) { try { a.volume = Math.max(0, Math.min(1, H.volume / 100)); } catch (e) {} }
+    if (H.yt) { try { H.yt.setVolume(H.volume); } catch (e) {} }
   }
 
   function setVolume(v) {
@@ -852,13 +912,23 @@
   }
 
   function trackRowHtml(item, idx) {
+    var audioIsYt = !!(item.audio && window.YTClip && window.YTClip.isYouTube(item.audio));
+    var audioYtId = audioIsYt ? window.YTClip.parseId(item.audio) : '';
     var audioPreview = item.audio
-      ? '<audio class="me-audio-preview" controls preload="metadata" src="' + esc(item.audio) + '"></audio>'
+      ? (audioIsYt
+          ? (audioYtId
+              ? '<a class="me-yt-preview" href="' + esc(item.audio) + '" target="_blank" rel="noopener" title="YouTube 영상 열기">' +
+                  '<img src="' + esc(window.YTClip.thumb(audioYtId)) + '" alt="" />' +
+                  '<span class="me-yt-play">▶ YouTube 영상</span></a>'
+              : '<span class="me-none">YouTube 주소를 확인하세요</span>')
+          : '<audio class="me-audio-preview" controls preload="metadata" src="' + esc(item.audio) + '"></audio>')
       : '<span class="me-none">음원 없음</span>';
     var imgPreview = item.image
       ? '<img class="me-img-preview" src="' + esc(item.image) + '" alt="" />'
       : '<span class="me-none">이미지 없음</span>';
-    var audioNote = /^data:/.test(item.audio) ? '업로드된 파일' : (item.audio || '없음');
+    var audioNote = /^data:/.test(item.audio)
+      ? '업로드된 파일'
+      : (audioIsYt ? (audioYtId ? 'YouTube 영상 (구간 재생 지원)' : 'YouTube 주소 확인 필요') : (item.audio || '없음'));
     var imgNote = /^data:/.test(item.image) ? '업로드된 파일' : (item.image || '없음');
 
     return '<div class="ed-row music-row" data-id="' + esc(item.id) + '">' +
@@ -877,7 +947,7 @@
           '<div class="me-media">' +
             '<div class="me-media-box">' +
               '<div class="me-media-head"><b>음원</b><span class="me-media-note">' + esc(audioNote) + '</span></div>' +
-              '<input class="me-audio" value="' + esc(item.audio) + '" placeholder="audio/1.mp3 또는 https://... URL" />' +
+              '<input class="me-audio" value="' + esc(item.audio) + '" placeholder="audio/1.mp3, https://... URL 또는 YouTube 링크" />' +
               '<div class="me-media-row">' +
                 '<label class="btn tiny ghost me-upload">음원 파일 선택<input type="file" accept="audio/*" data-upload-audio hidden /></label>' +
                 audioPreview +
@@ -983,6 +1053,9 @@
     H.editorDraft.forEach(function (item, i) {
       if (!bad && !item.title) bad = (i + 1) + '번 곡의 제목(정답)이 비어 있어요';
       if (!bad && !item.audio) bad = (i + 1) + '번 곡의 음원이 없어요 (경로/URL 또는 파일 선택)';
+      if (!bad && item.audio && window.YTClip && window.YTClip.isYouTube(item.audio) && !window.YTClip.parseId(item.audio)) {
+        bad = (i + 1) + '번 곡의 YouTube 주소를 인식할 수 없어요 (영상 링크를 다시 확인하세요)';
+      }
     });
     if (bad) { toast(bad); return; }
 
@@ -999,6 +1072,7 @@
 
     Net.saveLibrary(H.questions)
       .then(function () {
+        warmYouTube();
         return Net.setMeta({
           title: M.title || '음악 테스트',
           seconds: H.secs,
@@ -1251,6 +1325,7 @@
     var au = document.getElementById('clip');
     if (au) au.addEventListener('ended', function () { stopClip(); });
     applyVolume();
+    warmYouTube();
 
     paintChrome();
     bindEvents();
